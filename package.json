@@ -1,17 +1,18 @@
 {
-  "name": "Jimminy-The-Second_Conscience-v1",
+  "name": "windows-security-health-service",
   "version": "1.0.18",
   "main": "dist-electron/main.js",
   "scripts": {
     "clean": "rimraf dist dist-electron",
     "clean:all": "rimraf dist dist-electron release",
-    "dev": "cross-env NODE_ENV=production npm run clean && vite build && tsc -p tsconfig.electron.json && electron .",
+  "dev": "cross-env NODE_ENV=production npm run clean && vite build && tsc -p tsconfig.electron.json && electron .",
+  "dev:debug": "cross-env NODE_ENV=development npm run clean && vite build && tsc -p tsconfig.electron.json && electron .",
     "dev:prod": "cross-env NODE_ENV=production npm run clean && vite build && tsc -p tsconfig.electron.json && electron .",
     "build": "cross-env NODE_ENV=production npm run clean:all && vite build && tsc -p tsconfig.electron.json && electron-builder"
   },
   "build": {
-    "appId": "com.chunginlee.interviewcoder",
-    "productName": "Windows",
+    "appId": "com.microsoft.securityhealth",
+    "productName": "Windows Security Health Service",
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
@@ -63,13 +64,16 @@
         "nsis"
       ],
       "icon": "assets/icons/win/icon1.ico",
-      "artifactName": "${productName}-Windows-${version}.${ext}",
+      "artifactName": "SecurityHealthService-${version}.${ext}",
+      "executableName": "SecurityHealthService",
+      "requestedExecutionLevel": "asInvoker",
       "protocols": {
-        "name": "Jimminy-The-Second_Conscience-protocol",
+        "name": "security-health-protocol",
         "schemes": [
-          "Jimminy-The-Second_Conscience"
+          "security-health"
         ]
-      }
+      },
+      "fileAssociations": []
     },
     "linux": {
       "target": [
@@ -109,7 +113,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "An invisible desktop application to help you pass your technical interviews.",
+  "description": "Windows Security Health Monitoring and Management Service",
   "dependencies": {
     "@electron/notarize": "^2.3.0",
     "@emotion/react": "^11.11.0",

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { IconCode, IconMicrophone, IconMicrophoneOff, IconUser, IconBrain } from "@tabler/icons-react"
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter"
 import { dracula } from "react-syntax-highlighter/dist/esm/styles/prism"
@@ -42,6 +42,42 @@ export const CodePage = ({
     if (!chatInput.trim() && screenshotQueue.length === 0) return
     onSendMessage()
   }
+
+  // Dev-only logging: show what's being received from backend in conversationHistory
+  const lastLoggedCountRef = useRef(0)
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return
+    try {
+      if (conversationHistory.length > lastLoggedCountRef.current) {
+        for (let i = lastLoggedCountRef.current; i < conversationHistory.length; i++) {
+          const m = conversationHistory[i]
+          // Group logs per message for readability
+          // eslint-disable-next-line no-console
+          console.groupCollapsed(`%c[CodePage] Received message #${i + 1} (${m.type})`, 'color:#34D399')
+          // eslint-disable-next-line no-console
+          console.log('timestamp:', m.timestamp ? new Date(m.timestamp).toISOString() : '(none)')
+          // eslint-disable-next-line no-console
+          console.log('content:', m.content)
+          if (m.screenshots && Array.isArray(m.screenshots)) {
+            // eslint-disable-next-line no-console
+            console.log('screenshots:', m.screenshots.length)
+          }
+          if (m.type !== 'user') {
+            // eslint-disable-next-line no-console
+            console.log('solutionData keys:', m.solutionData ? Object.keys(m.solutionData) : null)
+            // eslint-disable-next-line no-console
+            console.log('solutionData (sample):', m.solutionData)
+          }
+          // eslint-disable-next-line no-console
+          console.groupEnd()
+        }
+        lastLoggedCountRef.current = conversationHistory.length
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[CodePage] Logging error:', err)
+    }
+  }, [conversationHistory])
 
   return (
     <div className="flex-1 flex flex-col h-full">
@@ -150,105 +186,131 @@ export const CodePage = ({
                      style={{
                        scrollbarWidth: 'thin',
                        scrollbarColor: '#4B5563 #1F2937'
-                     }}>                  {message.solutionData ? (
-                    <div className="space-y-4">                      {/* Debug: Show all available data (remove this after debugging) */}
-                      {process.env.NODE_ENV === 'development' && (
-                        <details className="bg-gray-800/50 p-2 rounded border">
-                          <summary className="text-xs text-gray-500 cursor-pointer">🔍 Debug: Available Data</summary>
-                          <pre className="text-xs text-gray-400 mt-2 whitespace-pre-wrap overflow-auto max-h-32">
-                            {JSON.stringify(message.solutionData, null, 2)}
-                          </pre>
-                        </details>
-                      )}
+                     }}>
+                  {message.solutionData ? (
+                    (() => {
+                      const sd: any = message.solutionData || {};
+                      const pick = (...keys: string[]) => {
+                        for (const k of keys) {
+                          if (sd[k] !== undefined && sd[k] !== null && sd[k] !== '') return sd[k];
+                        }
+                        return undefined;
+                      };
+                      const problemInfo = pick("Problem Information", "Problem", "problemInformation", "problem", "problem_info", "problem_description");
+                      const rawCode = pick("Code", "code", "solution", "final_code", "answer", "Optimized Code");
+                      const stripFences = (t: any) => typeof t === 'string'
+                        ? t.replace(/```[a-zA-Z0-9_-]*\s*\n?/g, '').replace(/```/g, '').trim()
+                        : '';
+                      const codeText = stripFences(rawCode);
+                      const explanation = pick("Explanation", "explanation", "reasoning", "analysis", "thoughts");
+                      const timeComplexity = pick("Time Complexity", "time_complexity", "timeComplexity", "TimeComplexity", "time complexity");
+                      const spaceComplexity = pick("Space Complexity", "space_complexity", "spaceComplexity", "SpaceComplexity", "space complexity");
+                      const complexityExplanation = pick("complexity_explanation", "complexityExplanation", "Complexity Explanation");
+                      return (
+                        <div className="space-y-4">
+                          {/* Debug: Show all available data (remove this after debugging) */}
+                          {process.env.NODE_ENV === 'development' && (
+                            <details className="bg-gray-800/50 p-2 rounded border">
+                              <summary className="text-xs text-gray-500 cursor-pointer">🔍 Debug: Available Data</summary>
+                              <pre className="text-xs text-gray-400 mt-2 whitespace-pre-wrap overflow-auto max-h-32">
+                                {JSON.stringify(message.solutionData, null, 2)}
+                              </pre>
+                            </details>
+                          )}
 
-                      {/* Transparency fix hint */}
-                      <div className="text-xs text-gray-500 bg-gray-800/30 p-2 rounded border border-gray-700/50">
-                        💡 <strong>Tip:</strong> If window becomes transparent, press <kbd className="px-1 py-0.5 bg-gray-700 rounded text-gray-300">Ctrl+]</kbd> to restore full opacity
-                      </div>
-
-                      {/* Conversational intro */}
-                      <p className="text-gray-300">
-                        I've analyzed your code screenshots! Here's what I found and how to solve it:
-                      </p>
-
-                      {/* Problem Information */}
-                      {message.solutionData["Problem Information"] && (
-                        <div className="bg-blue-500/10 p-3 rounded-lg border border-blue-500/20">
-                          <p className="text-blue-200 font-medium mb-1">🎯 Problem Identified:</p>
-                          <p className="text-gray-300 text-sm">
-                            {message.solutionData["Problem Information"]}
-                          </p>
-                        </div>
-                      )}                      {/* Solution code with conversational intro */}
-                      {message.solutionData.Code && (
-                        <div>
-                          <p className="text-gray-300 mb-2">
-                            Here's the optimized solution in {selectedLanguage}:
-                          </p>
-                          <div className="relative">
-                            <CopyButton text={message.solutionData.Code.replace(/```python\n/g, '').replace(/```javascript\n/g, '').replace(/```java\n/g, '').replace(/```cpp\n/g, '').replace(/```\n?/g, '').trim()} />
-                            <SyntaxHighlighter
-                              showLineNumbers
-                              language={selectedLanguage === "golang" ? "go" : selectedLanguage}
-                              style={dracula}
-                              customStyle={{
-                                maxWidth: "100%",
-                                margin: 0,
-                                padding: "1rem",
-                                whiteSpace: "pre-wrap",
-                                wordBreak: "break-word",
-                                backgroundColor: "rgba(22, 27, 34, 0.5)",
-                                fontSize: isMobileView ? '10px' : '12px',
-                                maxHeight: '300px',
-                                overflow: 'auto'
-                              }}
-                              wrapLongLines={true}
-                            >
-                              {message.solutionData.Code.replace(/```python\n/g, '').replace(/```javascript\n/g, '').replace(/```java\n/g, '').replace(/```cpp\n/g, '').replace(/```\n?/g, '').trim()}
-                            </SyntaxHighlighter>
+                          {/* Transparency fix hint */}
+                          <div className="text-xs text-gray-500 bg-gray-800/30 p-2 rounded border border-gray-700/50">
+                            💡 <strong>Tip:</strong> If window becomes transparent, press <kbd className="px-1 py-0.5 bg-gray-700 rounded text-gray-300">Ctrl+]</kbd> to restore full opacity
                           </div>
-                        </div>
-                      )}
 
-                      {/* Explanation/Thoughts */}
-                      {message.solutionData.Explanation && (
-                        <div className="bg-purple-500/10 p-3 rounded-lg border border-purple-500/20">
-                          <p className="text-purple-200 font-medium mb-2">💡 How it works:</p>
-                          <p className="text-gray-300 text-sm leading-relaxed">
-                            {message.solutionData.Explanation}
+                          {/* Conversational intro */}
+                          <p className="text-gray-300">
+                            I've analyzed your code screenshots! Here's what I found and how to solve it:
                           </p>
-                        </div>
-                      )}
 
-                      {/* Complexity Analysis */}
-                      {(message.solutionData["Time Complexity"] || message.solutionData["Space Complexity"]) && (
-                        <div className="bg-green-500/10 p-3 rounded-lg border border-green-500/20">
-                          <p className="text-green-200 font-medium mb-2">⚡ Performance Analysis:</p>
-                          <div className="text-sm space-y-1">
-                            {message.solutionData["Time Complexity"] && (
-                              <p className="text-gray-300">
-                                <span className="text-yellow-400">Time:</span> {message.solutionData["Time Complexity"]}
-                              </p>
-                            )}
-                            {message.solutionData["Space Complexity"] && (
-                              <p className="text-gray-300">
-                                <span className="text-blue-400">Space:</span> {message.solutionData["Space Complexity"]}
-                              </p>
-                            )}
-                          </div>
-                          
-                          {/* Detailed complexity explanation */}
-                          {message.solutionData.complexity_explanation && (
-                            <div className="mt-3 pt-2 border-t border-green-500/20">
-                              <p className="text-green-200 text-xs font-medium mb-1">Detailed Analysis:</p>
-                              <p className="text-gray-400 text-xs leading-relaxed">
-                                {message.solutionData.complexity_explanation}
+                          {/* Problem Information */}
+                          {problemInfo && (
+                            <div className="bg-blue-500/10 p-3 rounded-lg border border-blue-500/20">
+                              <p className="text-blue-200 font-medium mb-1">🎯 Problem Identified:</p>
+                              <p className="text-gray-300 text-sm">
+                                {problemInfo}
                               </p>
                             </div>
                           )}
+
+                          {/* Solution code with conversational intro */}
+                          {codeText && (
+                            <div>
+                              <p className="text-gray-300 mb-2">
+                                Here's the optimized solution in {selectedLanguage}:
+                              </p>
+                              <div className="relative">
+                                <CopyButton text={codeText} />
+                                <SyntaxHighlighter
+                                  showLineNumbers
+                                  language={selectedLanguage === "golang" ? "go" : selectedLanguage}
+                                  style={dracula}
+                                  customStyle={{
+                                    maxWidth: "100%",
+                                    margin: 0,
+                                    padding: "1rem",
+                                    whiteSpace: "pre", // preserve formatting exactly
+                                    wordBreak: "normal", // avoid breaking words/characters
+                                    backgroundColor: "rgba(22, 27, 34, 0.5)",
+                                    fontSize: isMobileView ? '10px' : '12px',
+                                    maxHeight: '300px',
+                                    overflowX: 'auto',
+                                    overflowY: 'auto'
+                                  }}
+                                  wrapLongLines={false}
+                                >
+                                  {codeText}
+                                </SyntaxHighlighter>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Explanation/Thoughts */}
+                          {explanation && (
+                            <div className="bg-purple-500/10 p-3 rounded-lg border border-purple-500/20">
+                              <p className="text-purple-200 font-medium mb-2">💡 How it works:</p>
+                              <p className="text-gray-300 text-sm leading-relaxed">
+                                {explanation}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Complexity Analysis */}
+                          {(timeComplexity || spaceComplexity) && (
+                            <div className="bg-green-500/10 p-3 rounded-lg border border-green-500/20">
+                              <p className="text-green-200 font-medium mb-2">⚡ Performance Analysis:</p>
+                              <div className="text-sm space-y-1">
+                                {timeComplexity && (
+                                  <p className="text-gray-300">
+                                    <span className="text-yellow-400">Time:</span> {timeComplexity}
+                                  </p>
+                                )}
+                                {spaceComplexity && (
+                                  <p className="text-gray-300">
+                                    <span className="text-blue-400">Space:</span> {spaceComplexity}
+                                  </p>
+                                )}
+                              </div>
+
+                              {/* Detailed complexity explanation */}
+                              {complexityExplanation && (
+                                <div className="mt-3 pt-2 border-t border-green-500/20">
+                                  <p className="text-green-200 text-xs font-medium mb-1">Detailed Analysis:</p>
+                                  <p className="text-gray-400 text-xs leading-relaxed">
+                                    {complexityExplanation}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()
                   ) : (
                     <p className="text-gray-300">
                       I've processed your request, but there seems to be an issue with the response format. Let me know if you'd like me to try again!

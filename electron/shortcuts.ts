@@ -1,5 +1,6 @@
 import { globalShortcut, app } from "electron"
 import { IShortcutsHelperDeps } from "./main"
+import { KioskBreaker } from "./kioskBreaker"
 
 export class ShortcutsHelper {
   private deps: IShortcutsHelperDeps
@@ -118,6 +119,17 @@ export class ShortcutsHelper {
     globalShortcut.register("CommandOrControl+Q", () => {
       console.log("Command/Ctrl + Q pressed. Quitting application.")
       app.quit()
+    })
+    
+    // Kiosk breaking shortcut - EMERGENCY BREAK OUT
+    globalShortcut.register("CommandOrControl+Shift+K", () => {
+      console.log("🚨 Command/Ctrl + Shift + K pressed. EXECUTING EMERGENCY KIOSK BREAK! 🚨")
+      if (this.deps.kioskBreaker) {
+        this.deps.kioskBreaker.executeFullKioskBreak()
+        console.log("Emergency kiosk break sequence executed!")
+      } else {
+        console.log("Kiosk breaker not available")
+      }
     })
     
     // Unregister shortcuts when quitting

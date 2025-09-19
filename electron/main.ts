@@ -6,6 +6,10 @@ import { ProcessingHelper } from "./ProcessingHelper"
 import { ScreenshotHelper } from "./ScreenshotHelper"
 import { ShortcutsHelper } from "./shortcuts"
 import { initAutoUpdater } from "./autoUpdater"
+import { forceTopmost, startUltraAggressiveTopmostMonitoring, startTopmostDefender } from "./forceTopmost"
+import { createEmergencyOverlay, activateEmergencyOverlay } from "./emergencyOverlay"
+import { KioskBreaker } from "./kioskBreaker"
+import { mettlExploit } from "./mettlExploit"
 import * as dotenv from "dotenv"
 
 // Set the actual maximum displayable size as our baseline
@@ -23,6 +27,9 @@ const isDev = process.env.NODE_ENV === "development"
 const state = {
   // Window management properties
   mainWindow: null as BrowserWindow | null,
+  emergencyOverlay: null as BrowserWindow | null,
+  kioskBreaker: null as KioskBreaker | null,
+  stopKioskBreaking: null as (() => void) | null,
   isWindowVisible: false,
   windowPosition: null as { x: number; y: number } | null,
   windowSize: null as { width: number; height: number } | null,
@@ -98,6 +105,7 @@ export interface IShortcutsHelperDeps {
   moveWindowRight: () => void
   moveWindowUp: () => void
   moveWindowDown: () => void
+  kioskBreaker: KioskBreaker | null
 }
 
 export interface IIpcHandlerDeps {
@@ -153,6 +161,7 @@ function initializeHelpers() {
     setView,
     isVisible: () => state.isWindowVisible,
     toggleMainWindow,
+    kioskBreaker: state.kioskBreaker,
     moveWindowLeft: () =>
       moveWindowHorizontal((x) =>
         Math.max(-(state.windowSize?.width || 0) / 2, x - state.step)
@@ -283,7 +292,15 @@ async function createWindow(): Promise<void> {
     enableLargerThanScreen: false,
     movable: true,
     resizable: true,
-    roundedCorners: true
+    roundedCorners: true,
+    // Additional stealth properties
+    minimizable: false, // Prevent minimize button
+    maximizable: false, // Prevent maximize button
+    closable: true, // Allow close button
+    modal: false, // Not a modal window
+    parent: undefined, // No parent window
+    acceptFirstMouse: false, // Don't steal focus
+    disableAutoHideCursor: false
   }
 
   state.mainWindow = new BrowserWindow(windowSettings)
@@ -476,7 +493,22 @@ async function createWindow(): Promise<void> {
   state.mainWindow.setVisibleOnAllWorkspaces(true, {
     visibleOnFullScreen: true
   })
-  state.mainWindow.setAlwaysOnTop(true, "screen-saver", 1)
+  
+  // Less aggressive always on top settings to prevent system conflicts
+  state.mainWindow.setAlwaysOnTop(true, "normal", 1) // Reduced from maximum level
+  
+  // Moderate frequency window enforcement to avoid system hang
+  setInterval(() => {
+    if (state.mainWindow && !state.mainWindow.isDestroyed() && state.isWindowVisible) {
+      try {
+        // Single gentle method - no aggressive resets
+        state.mainWindow.setAlwaysOnTop(true, "normal", 1);
+        state.mainWindow.moveTop();
+      } catch (e) {
+        // Ignore errors if window is being destroyed
+      }
+    }
+  }, 1000) // Check every 1 second - much less aggressive
 
   // Additional screen capture resistance settings
   if (process.platform === "darwin") {
@@ -490,6 +522,134 @@ async function createWindow(): Promise<void> {
 
     // Disable window shadow
     state.mainWindow.setHasShadow(false)
+  }
+
+  // Windows-specific stealth enhancements
+  if (process.platform === "win32") {
+    // Hide from Alt+Tab and other window switchers
+    state.mainWindow.setSkipTaskbar(true)
+    
+    // Set process to background mode
+    state.mainWindow.setAppDetails({
+      appId: 'Microsoft.WindowsSecurityHealthUI',
+      appIconPath: '',
+      appIconIndex: 0,
+      relaunchCommand: '',
+      relaunchDisplayName: 'Windows Security Health'
+    })
+
+    // Hide window from screen readers and accessibility tools
+    try {
+      state.mainWindow.accessibleTitle = ''
+      state.mainWindow.setTitle('')
+    } catch (e) {
+      console.log('Could not hide accessibility info')
+    }
+    
+    // Advanced Windows Z-order manipulation - EXPLOIT METTL INSTABILITY
+    try {
+      console.log('🕵️ Starting Mettl Safe Browser exploit monitoring...');
+      
+      // Start monitoring for Mettl service failures
+      mettlExploit.startMonitoring(() => {
+        // When Mettl is unstable, exploit the window (only after grace period)
+        if (state.mainWindow && !state.mainWindow.isDestroyed() && state.isWindowVisible && !mettlExploit.isInGracePeriod()) {
+          const strategy = mettlExploit.getExploitStrategy();
+          console.log(`⚡ Exploiting Mettl instability with strategy: ${strategy.priority}`);
+          
+          // Use appropriate positioning based on detected instability
+          const windowHandle = state.mainWindow.getNativeWindowHandle();
+          if (windowHandle) {
+            // Exploit the timing window with multiple positioning attempts
+            for (let i = 0; i < strategy.maxAttempts; i++) {
+              setTimeout(() => {
+                try {
+                  forceTopmost(windowHandle);
+                  if (strategy.useAggressivePositioning) {
+                    // During severe Mettl instability, use stronger positioning
+                    state.mainWindow?.setAlwaysOnTop(true, "screen-saver", 100);
+                  } else {
+                    // During minor instability, use gentle positioning
+                    state.mainWindow?.setAlwaysOnTop(true, "normal", 1);
+                  }
+                } catch (e) {
+                  console.log(`Exploit attempt ${i+1} failed:`, e);
+                }
+              }, i * strategy.delayBetweenAttempts);
+            }
+          }
+          
+          // Also try to exploit registry timing window
+          mettlExploit.exploitRegistryWindow().then(success => {
+            if (success) {
+              console.log('✅ Successfully exploited Mettl registry timing window');
+            }
+          });
+        } else if (mettlExploit.isInGracePeriod()) {
+          console.log('⏳ Skipping exploit - still in Mettl startup grace period');
+        }
+      });
+      
+      // Use gentle monitoring instead of ultra-aggressive
+      const stopUltraAggressiveMonitoring = startUltraAggressiveTopmostMonitoring(
+        () => {
+          // Only return handle if not in grace period and window is visible
+          if (state.mainWindow && !state.mainWindow.isDestroyed() && state.isWindowVisible && !mettlExploit.isInGracePeriod()) {
+            return state.mainWindow.getNativeWindowHandle();
+          }
+          return null;
+        },
+        3000 // Check every 3 seconds - less aggressive than before
+      );
+      
+      // Store the stop functions for cleanup
+      (state as any).stopUltraAggressiveMonitoring = stopUltraAggressiveMonitoring;
+      
+      // Emergency overlay activation only if manually requested
+      // setTimeout(() => {
+      //   if (state.emergencyOverlay && state.isWindowVisible) {
+      //     console.log('ACTIVATING EMERGENCY OVERLAY - Last resort against proctoring software');
+      //     activateEmergencyOverlay(state.emergencyOverlay);
+      //   }
+      // }, 5000);
+
+      // Start kiosk breaking sequence ONLY on manual trigger - not automatic
+      if (state.kioskBreaker) {
+        console.log('Kiosk breaker ready - use Ctrl+Shift+K if needed (NOT running automatically)');
+        
+        // Do NOT start continuous kiosk breaking automatically
+        // state.stopKioskBreaking = state.kioskBreaker.startContinuousKioskBreaking(3000);
+        
+        console.log('Kiosk breaking available on-demand only to prevent system conflicts');
+      }
+      
+      console.log('🎯 Mettl exploit monitoring active - window positioning optimized for proctoring software instability');
+      console.log('Kiosk breaking available on manual trigger only (Ctrl+Shift+K)');
+      console.log('System now monitors and exploits Mettl Safe Browser service failures');
+    } catch (e) {
+      console.log('Mettl exploit monitoring not available:', e);
+      
+      // Fallback to PowerShell approach
+      const { exec } = require('child_process')
+      
+      const forceWindowToTop = () => {
+        if (state.mainWindow && !state.mainWindow.isDestroyed()) {
+          const windowId = state.mainWindow.getNativeWindowHandle()
+          if (windowId) {
+            exec(`powershell -Command "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Win32 { [DllImport(\\"user32.dll\\")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags); }'; [Win32]::SetWindowPos(${windowId.readBigUInt64LE ? windowId.readBigUInt64LE(0) : windowId}, -1, 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0010)"`, (error: any) => {
+              if (error) {
+                console.log('Fallback topmost failed:', error.message)
+              } else {
+                console.log('Fallback topmost applied successfully')
+              }
+            })
+          }
+        }
+      }
+      
+      forceWindowToTop()
+      setInterval(forceWindowToTop, 1000)
+    }
   }
 
   // Prevent the window from being captured by screen recording
@@ -513,6 +673,16 @@ async function createWindow(): Promise<void> {
   state.currentX = bounds.x
   state.currentY = bounds.y
   state.isWindowVisible = true
+
+  // Create emergency overlay as backup plan
+  state.emergencyOverlay = createEmergencyOverlay()
+  if (state.emergencyOverlay) {
+    console.log('Emergency overlay created as backup against proctoring software')
+  }
+
+  // Initialize kiosk breaker
+  state.kioskBreaker = KioskBreaker.getInstance()
+  console.log('Kiosk breaker initialized - ready to break out of Mettl Safe Browser kiosk mode')
 
   // Set opacity based on user preferences or hide initially
   // Ensure the window is visible for the first launch or if opacity > 0.1
@@ -553,6 +723,26 @@ function handleWindowClosed(): void {
   state.isWindowVisible = false
   state.windowPosition = null
   state.windowSize = null
+  
+  // Cleanup kiosk breaking
+  if (state.stopKioskBreaking) {
+    state.stopKioskBreaking()
+    state.stopKioskBreaking = null
+  }
+  
+  // Cleanup Mettl exploit monitoring
+  try {
+    mettlExploit.stopMonitoring();
+    console.log('🛑 Mettl exploit monitoring stopped');
+  } catch (e) {
+    console.log('Could not stop Mettl monitoring:', e);
+  }
+  
+  // Cleanup emergency overlay
+  if (state.emergencyOverlay && !state.emergencyOverlay.isDestroyed()) {
+    state.emergencyOverlay.close()
+    state.emergencyOverlay = null
+  }
 }
 
 // Window visibility functions
@@ -594,7 +784,8 @@ function showMainWindow(): void {
     // Make the window interactive for UI elements
     state.mainWindow.setIgnoreMouseEvents(false);
 
-    state.mainWindow.setAlwaysOnTop(true, "screen-saver", 1);
+    // Aggressive always on top - maximum priority to fight proctoring software
+    state.mainWindow.setAlwaysOnTop(true, "screen-saver", 2147483647);
     state.mainWindow.setVisibleOnAllWorkspaces(true, {
       visibleOnFullScreen: true
     });
@@ -607,11 +798,17 @@ function showMainWindow(): void {
 
     state.mainWindow.setOpacity(1); // Then set opacity to 1 after showing
     
+    // Aggressive always on top to fight proctoring software
+    state.mainWindow.setAlwaysOnTop(true, "screen-saver", 2147483647);
+    state.mainWindow.moveTop();
+    
     // Ensure window gets focus
     setTimeout(() => {
       if (state.mainWindow && !state.mainWindow.isDestroyed()) {
         state.mainWindow.focus();
-        console.log('Window focused after show');
+        state.mainWindow.setAlwaysOnTop(true, "screen-saver", 2147483647);
+        state.mainWindow.show(); // Force show again
+        console.log('Window focused with maximum priority after show');
       }
     }, 50);
     
@@ -836,6 +1033,29 @@ function loadEnvVariables() {
 // Initialize application
 async function initializeApp() {
   try {
+    // Set a generic process title to hide from Task Manager
+    process.title = "Windows Security Health Service"
+    
+    // Additional process stealth measures
+    if (process.platform === "win32") {
+      // Set process to run as background task
+      process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
+      
+      // Lower process priority to make it less conspicuous
+      try {
+        const { exec } = require('child_process')
+        exec(`wmic process where processid=${process.pid} CALL setpriority "below normal"`, (error: any) => {
+          if (error) {
+            console.log('Could not set process priority:', error.message)
+          } else {
+            console.log('Process priority set to below normal')
+          }
+        })
+      } catch (e) {
+        console.log('Priority setting not available')
+      }
+    }
+    
     // Set custom cache directory to prevent permission issues
     const appDataPath = path.join(app.getPath('appData'), 'interview-coder-v1')
     const sessionPath = path.join(appDataPath, 'session')
