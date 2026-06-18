@@ -7,7 +7,13 @@
   <img src="https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind">
 </div>
 
-A powerful desktop application designed to assist developers with technical coding interviews and problem-solving. Features screenshot-based problem analysis, AI-powered solution generation, and real-time speech-to-text capabilities.
+AI-powered desktop coding assistant featuring:
+
+- Screenshot-based problem understanding
+- Real-time speech-to-text
+- AI solution generation
+- Floating desktop interface
+- WebSocket-powered streaming
 
 ---
 
