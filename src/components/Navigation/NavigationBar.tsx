@@ -14,6 +14,7 @@ import {
   IconSearch,
   IconStar,
   IconHeart,
+  IconRobot,
   IconMenu2,
   IconChevronLeft,
   IconChevronRight
@@ -72,6 +73,13 @@ export const NavigationBar = ({
       href: "#", 
       page: "code",
       onClick: () => onNavigate('code')
+    },
+    { 
+      title: "Tabbie", 
+      icon: <IconRobot className="h-full w-full" />, 
+      href: "#", 
+      page: "tabbie",
+      onClick: () => onNavigate('tabbie') 
     },
     { 
       title: "Ideas", 

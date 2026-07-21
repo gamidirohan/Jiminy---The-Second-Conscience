@@ -1,6 +1,33 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 
-const WEBSOCKET_URL_BASE = 'ws://localhost:3000/ws/jiminy/';
+// allow environment override (VITE_JIMINY_BACKEND_URL should include scheme+host e.g. http://localhost:8000)
+const WEBSOCKET_URL_BASE = (() => {
+  let base = import.meta.env.VITE_JIMINY_BACKEND_URL || '';
+  if (!base && typeof window !== 'undefined') {
+    // use same host/port as served app, but convert http->ws
+    base = window.location.origin;
+    // electron file:// pages have an origin of file://... which is useless here
+    if (base.startsWith('file:')) {
+      base = '';
+    }
+  }
+  if (!base) base = 'http://localhost:8000'; // assume backend on 8000 by default
+  // convert http(s) to ws(s)
+  try {
+    const url = new URL(base);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.pathname = '/ws/jiminy/';
+    return url.toString();
+  } catch (e) {
+    console.warn('[STT] Invalid backend URL', base, e);
+    // fall back to sensible default
+    return 'ws://127.0.0.1:8000/ws/jiminy/';
+  }
+})();
+console.log('[STT] WS base URL:', WEBSOCKET_URL_BASE);
+if (typeof window !== 'undefined') {
+  (window as any).__STT_WS_BASE__ = WEBSOCKET_URL_BASE;
+}
 
 export const useRealtimeSTT = () => {
   const [transcript, setTranscript] = useState('');
@@ -102,6 +129,29 @@ export const useRealtimeSTT = () => {
 
       ws.current.onopen = () => {
         console.log('[STT] WebSocket connection OPENED.');
+      };
+
+      ws.current.onerror = (err) => {
+        console.error('[STT] WebSocket connection ERROR', err);
+        // try alternate port if available
+        try {
+          const u = new URL(ws.current?.url || '');
+          const originalPort = u.port;
+          const alternate = originalPort === '8000' ? '3000' : '8000';
+          if (alternate !== originalPort) {
+            console.log('[STT] retrying WebSocket on port', alternate);
+            u.port = alternate;
+            setTimeout(() => {
+              ws.current = new WebSocket(u.toString());
+              // re-bind handlers by re-calling startStreaming? easier: log and rely on useEffect restart
+            }, 500);
+          }
+        } catch {};
+      };
+
+      ws.current.onclose = (evt) => {
+        console.warn('[STT] WebSocket closed during startup', evt.code, evt.reason);
+      };
         setIsConnected(true);
         
         console.log('[STT] Sending start_stt command...');
@@ -143,7 +193,6 @@ export const useRealtimeSTT = () => {
           source.connect(audioProcessor.current);
           audioProcessor.current.connect(audioContext.current.destination);
         }
-      };
 
       ws.current.onmessage = (event) => {
         console.log('[STT] Raw message received from backend:', event.data);

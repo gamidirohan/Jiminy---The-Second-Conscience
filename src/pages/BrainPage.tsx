@@ -19,6 +19,12 @@ export const BrainPage = ({ isMobileView, isMuted }: BrainPageProps) => {
     stopStreaming 
   } = useRealtimeSTT();
 
+  // expose URL for debugging
+  const wsBase = (window as any).__STT_WS_BASE__;
+  console.log('[BrainPage] wsBase', wsBase);
+
+  console.log('[BrainPage] useRealtimeSTT returned', {isStreaming, isConnected});
+
   // Control streaming based on the global mute state
   useEffect(() => {
     console.log(`[BrainPage] useEffect triggered. isMuted: ${isMuted}`);
@@ -91,6 +97,11 @@ export const BrainPage = ({ isMobileView, isMuted }: BrainPageProps) => {
           
           <div className="h-full flex items-center justify-center">
             <div className="text-center">
+              {wsBase && (
+                <div className="text-xs text-red-400 mb-2">
+                  WS to: {wsBase}
+                </div>
+              )}
               <div className="w-24 h-24 bg-gradient-to-br from-purple-500/20 to-blue-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
                 <IconBrain className="w-12 h-12 text-purple-400" />
               </div>

@@ -6,7 +6,8 @@ import {
   QueuePage, 
   SolutionsPage, 
   MessagesPage, 
-  BrainPage 
+  BrainPage,
+  TabbieDashboardPage
 } from "./pages"
 import { ProblemStatementData } from "./types/solutions"
 import { IconBulb, IconBrain, IconCode, IconMessage } from "@tabler/icons-react"
@@ -425,6 +426,9 @@ function App() {
               isMobileView={isMobileView}
               isMuted={isMuted}
             />
+          )}
+          {currentPage === 'tabbie' && (
+            <TabbieDashboardPage isMobileView={isMobileView} />
           )}        </div>
       </div>
     </div>
